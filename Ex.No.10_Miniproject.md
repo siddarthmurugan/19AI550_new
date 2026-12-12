@@ -1,8 +1,8 @@
-# Ex.No: 10   Implementation of 2D Game Using AI Steering Behaviour
+# Ex.No: 10   Implementation of Flappy bird game
 ### DATE: 11/12/2026                                                                         
 ### REGISTER NUMBER : 212225230267
 ### AIM: 
-To develop a game -------------------------in Unity 
+To develop a game flappy bird in Unity
 ### Algorithm:
 ```
 1. Create a 2D game environment with a player,
@@ -31,178 +31,246 @@ To develop a game -------------------------in Unity
    the complete game.
 ```  
 ### Program:
+Player.cs
 ```
 using UnityEngine;
 
-public class PlayerController : MonoBehaviour
+public class Player : MonoBehaviour
 {
-    public float moveSpeed = 5f;
+    public Sprite[] sprites;
+    public float strength = 5f;
+    public float gravity = -9.81f;
+    public float tilt = 5f;
 
-    private Rigidbody2D rb;
-    private Vector2 movement;
+    private SpriteRenderer spriteRenderer;
+    private Vector3 direction;
+    private int spriteIndex;
 
-    void Awake()
+    private void Awake()
     {
-        rb = GetComponent<Rigidbody2D>();
+        spriteRenderer = GetComponent<SpriteRenderer>();
     }
 
-    void Update()
+    private void Start()
     {
-        float x = Input.GetAxisRaw("Horizontal");
-        float y = Input.GetAxisRaw("Vertical");
-
-        movement = new Vector2(x, y).normalized;
+        InvokeRepeating(nameof(AnimateSprite), 0.15f, 0.15f);
     }
 
-    void FixedUpdate()
+    private void OnEnable()
     {
-        if (GameManager.Instance.GameEnded)
-        {
-            rb.linearVelocity = Vector2.zero;
-            return;
+        Vector3 position = transform.position;
+        position.y = 0f;
+        transform.position = position;
+        direction = Vector3.zero;
+    }
+
+    private void Update()
+    {
+        if (Input.GetKeyDown(KeyCode.Space) || Input.GetMouseButtonDown(0)) {
+            direction = Vector3.up * strength;
         }
 
-        rb.linearVelocity = movement * moveSpeed;
+        // Apply gravity and update the position
+        direction.y += gravity * Time.deltaTime;
+        transform.position += direction * Time.deltaTime;
+
+        // Tilt the bird based on the direction
+        Vector3 rotation = transform.eulerAngles;
+        rotation.z = direction.y * tilt;
+        transform.eulerAngles = rotation;
     }
 
-    public void TakeDamage()
+    private void AnimateSprite()
     {
-        GameManager.Instance.PlayerHit();
-    }
-}
-using UnityEngine;
-using UnityEngine.SceneManagement;
-using TMPro;
+        spriteIndex++;
 
+        if (spriteIndex >= sprites.Length) {
+            spriteIndex = 0;
+        }
+
+        if (spriteIndex < sprites.Length && spriteIndex >= 0) {
+            spriteRenderer.sprite = sprites[spriteIndex];
+        }
+    }
+
+    private void OnTriggerEnter2D(Collider2D other)
+    {
+        if (other.gameObject.CompareTag("Obstacle")) {
+            GameManager.Instance.GameOver();
+        } else if (other.gameObject.CompareTag("Scoring")) {
+            GameManager.Instance.IncreaseScore();
+        }
+    }
+
+}
+```
+GameManager.cs
+```
+using UnityEngine;
+using UnityEngine.UI;
+
+[DefaultExecutionOrder(-1)]
 public class GameManager : MonoBehaviour
 {
-    public static GameManager Instance;
+    public static GameManager Instance { get; private set; }
 
-    public TMP_Text hudText;
-    public TMP_Text messageText;
+     [SerializeField]private Player player;
+     [SerializeField]private Spawner spawner;
+     [SerializeField]private Text scoreText;
+     [SerializeField]private GameObject playButton;
+     [SerializeField]private GameObject gameOver;
 
-    public int totalCrystals = 8;
-    public int lives = 3;
+    public int score { get; private set; } = 0;
 
-    private int collected = 0;
-    private bool gameEnded = false;
-
-    public bool GameEnded
+    private void Awake()
     {
-        get { return gameEnded; }
-    }
-
-    void Awake()
-    {
-        Instance = this;
-        Time.timeScale = 1f;
-    }
-
-    void Start()
-    {
-        messageText.text = "";
-        UpdateHUD();
-    }
-
-    void Update()
-    {
-        if (gameEnded && Input.GetKeyDown(KeyCode.R))
-        {
-            Time.timeScale = 1f;
-            SceneManager.LoadScene(
-                SceneManager.GetActiveScene().name
-            );
+        if (Instance != null) {
+            DestroyImmediate(gameObject);
+        } else {
+            Instance = this;
         }
     }
 
-    public void CollectCrystal()
+    private void OnDestroy()
     {
-        if (gameEnded) return;
-
-        collected++;
-        UpdateHUD();
-
-        if (collected >= totalCrystals)
-        {
-            EndGame(true);
+        if (Instance == this) {
+            Instance = null;
         }
     }
 
-    public void PlayerHit()
+    private void Start()
     {
-        if (gameEnded) return;
-
-        lives--;
-        UpdateHUD();
-
-        if (lives <= 0)
-        {
-            EndGame(false);
-        }
+        Pause();
     }
 
-    void UpdateHUD()
+    public void Pause()
     {
-        hudText.text =
-            "CRYSTALS: " + collected + "/" + totalCrystals +
-            "     SCORE: " + (collected * 10) +
-            "     LIVES: " + lives;
-    }
-
-    void EndGame(bool won)
-    {
-        gameEnded = true;
-
-        if (won)
-        {
-            messageText.text =
-                "YOU WIN!\nAll Crystals Collected!\nPress R to Restart";
-        }
-        else
-        {
-            messageText.text =
-                "GAME OVER!\nThe Sentinel Caught You!\nPress R to Restart";
-        }
-
         Time.timeScale = 0f;
+        player.enabled = false;
+    }
+
+    public void Play()
+{
+    score = 0;
+    scoreText.text = score.ToString();
+
+    playButton.SetActive(false);
+    gameOver.SetActive(false);
+
+    Time.timeScale = 1f;
+    player.enabled = true;
+
+    Pipes[] pipes = FindObjectsByType<Pipes>(FindObjectsSortMode.None);
+
+    for (int i = 0; i < pipes.Length; i++) {
+        Destroy(pipes[i].gameObject);
     }
 }
+
+    public void GameOver()
+    {
+        playButton.SetActive(true);
+        gameOver.SetActive(true);
+
+        Pause();
+    }
+
+    public void IncreaseScore()
+    {
+        score++;
+        scoreText.text = score.ToString();
+    }
+
+}
+```
+Parallax.cs
+```
 using UnityEngine;
 
-public class CrystalCollectible : MonoBehaviour
+public class Parallax : MonoBehaviour
 {
-    void OnTriggerEnter2D(Collider2D other)
+    public float animationSpeed = 1f;
+    private MeshRenderer meshRenderer;
+
+    private void Awake()
     {
-        if (other.CompareTag("Player"))
-        {
-            GameManager.Instance.CollectCrystal();
+        meshRenderer = GetComponent<MeshRenderer>();
+    }
+
+    private void Update()
+    {
+        meshRenderer.material.mainTextureOffset += new Vector2(animationSpeed * Time.deltaTime, 0);
+    }
+
+}
+
+```
+Pipes.cs
+```
+using UnityEngine;
+
+public class Pipes : MonoBehaviour
+{
+    public Transform top;
+    public Transform bottom;
+    public float speed = 5f;
+    public float gap = 3f;
+
+    private float leftEdge;
+
+    private void Start()
+    {
+        leftEdge = Camera.main.ScreenToWorldPoint(Vector3.zero).x - 1f;
+        top.position += Vector3.up * gap / 2;
+        bottom.position += Vector3.down * gap / 2;
+    }
+
+    private void Update()
+    {
+        transform.position += speed * Time.deltaTime * Vector3.left;
+
+        if (transform.position.x < leftEdge) {
             Destroy(gameObject);
         }
     }
-}
 
+}
+```
+Spawner.cs
+```
+using UnityEngine;
+
+public class Spawner : MonoBehaviour
+{
+    public GameObject prefab;
+    //public Pipes prefab;
+    public float spawnRate = 1f;
+    public float minHeight = -1f;
+    public float maxHeight = 2f;
+    public float verticalGap = 3f;
+
+    private void OnEnable()
+    {
+        InvokeRepeating(nameof(Spawn), spawnRate, spawnRate);
+    }
+
+    private void OnDisable()
+    {
+        CancelInvoke(nameof(Spawn));
+    }
+
+    private void Spawn()
+    {
+        GameObject pipes = Instantiate(prefab, transform.position, Quaternion.identity);
+        pipes.transform.position += Vector3.up * Random.Range(minHeight, maxHeight);
+    }
+
+}
 ```
 ### Output:
-INITIAL GAME SCENE
-
-<img width="817" height="450" alt="image" src="https://github.com/user-attachments/assets/8fe2bd72-7c14-438a-ad78-273ca1337a4f" />
-
-
-The player collecting crystals with the updated score
-
-<img width="817" height="450" alt="image" src="https://github.com/user-attachments/assets/56d22456-a686-480f-a171-e55f890a1557" />
-
-
-The Sentinel chasing the player.
-  
-<img width="817" height="450" alt="image" src="https://github.com/user-attachments/assets/7b9ce192-0bc2-436a-9a97-2ac1dc9a0685" />
-
-
-The winning or game-over screen.
-  
-<img width="817" height="450" alt="image" src="https://github.com/user-attachments/assets/d56e325f-422f-4bd8-8973-394321a25c19" />
-
-<img width="817" height="450" alt="image" src="https://github.com/user-attachments/assets/d8a37910-d7db-4497-8805-9b10c74f2a25" />
+![image](https://github.com/user-attachments/assets/11ed6b27-8603-4d05-866d-e182abc50001)
+![image](https://github.com/user-attachments/assets/bdcddd97-54a2-473f-832a-0e8456b6a0f7)
+![image](https://github.com/user-attachments/assets/383791ab-a488-4f68-b3a0-69c64875c1c7)
 
 
 ### Result:
